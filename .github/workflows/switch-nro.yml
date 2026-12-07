@@ -1,0 +1,46 @@
+name: Switch NRO
+on:
+  workflow_dispatch:
+  push:
+    branches: ["main"]
+    tags: ["v*"]
+    paths:
+      - "switch/**"
+      - ".github/workflows/switch-nro.yml"
+jobs:
+  nro:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+      # pkg.devkitpro.org sits behind Cloudflare and answers 403 to some
+      # runner addresses: refresh and install are retried, and the step fails
+      # loudly if the libraries never arrived.
+      - name: switch libraries
+        run: |
+          ok=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if dkp-pacman -Syy --noconfirm; then ok=1; break; fi
+            echo "sync attempt $i failed, retrying"; sleep 20
+          done
+          [ "$ok" = 1 ] || { echo "package database unreachable"; exit 1; }
+          ok=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            if dkp-pacman -S --noconfirm --needed switch-sdl2 switch-curl switch-ffmpeg switch-sdl2_image; then ok=1; break; fi
+            echo "install attempt $i failed, retrying"; sleep 20
+          done
+          [ "$ok" = 1 ] || { echo "switch portlibs unavailable"; exit 1; }
+          dkp-pacman -Q switch-sdl2 switch-curl switch-ffmpeg
+          dkp-pacman -Qi switch-ffmpeg | sed -n '1,20p'
+          PKG_CONFIG_PATH=/opt/devkitpro/portlibs/switch/lib/pkgconfig:/opt/devkitpro/libnx/lib/pkgconfig pkg-config --libs sdl2 libavformat libavcodec libswresample libswscale libavutil libcurl || true
+      - name: build
+        working-directory: switch
+        run: make nro
+      - name: list
+        working-directory: switch
+        run: ls -la myswitch.nro
+      - uses: actions/upload-artifact@v4
+        with:
+          name: myswitch-nro
+          path: switch/myswitch.nro
+          if-no-files-found: error

@@ -1,0 +1,107 @@
+# Makefile.nro - the Nintendo Switch build (devkitPro, libnx, SDL2, ffmpeg).
+#
+# Follows devkitPro's application template: this file is re-read inside the
+# build directory, where switch_rules supplies the link, NACP and NRO rules.
+#
+#   dkp-pacman -S switch-dev switch-sdl2 switch-curl switch-ffmpeg switch-sdl2_image
+#   make nro            (or ./build-nro.sh in the devkitPro container)
+
+ifeq ($(strip $(DEVKITPRO)),)
+$(error "请先设置 DEVKITPRO（例如 export DEVKITPRO=/opt/devkitpro）")
+endif
+
+DEVKITA64 := $(DEVKITPRO)/devkitA64
+PORTLIBS := $(DEVKITPRO)/portlibs/switch
+LIBNX := $(DEVKITPRO)/libnx
+
+CC := $(DEVKITA64)/bin/aarch64-none-elf-gcc
+# switch_rules drives $(LD) with LDFLAGS that carry gcc-only flags (-mtp=soft),
+# so LD must be the driver, not the raw linker.
+LD := $(CC)
+
+include $(LIBNX)/switch_rules
+
+TARGET := myswitch
+BUILD := build
+SOURCES := src third_party
+INCLUDES := src third_party
+ROMFS := romfs
+
+APP_TITLE := MySwitch
+APP_AUTHOR := MyDouyin
+APP_VERSION := 0.3.0
+
+ARCH := -march=armv8-a+crc+crypto -mtune=cortex-a57 -mtp=soft -fPIE
+CFLAGS := -g -Wall -O2 -ffunction-sections $(ARCH) $(INCLUDES:%=-I%)
+CFLAGS += -D__SWITCH__ -D_GNU_SOURCE
+CXXFLAGS := $(CFLAGS) -fno-rtti -fno-exceptions
+LDFLAGS := -specs=$(LIBNX)/switch.specs -g $(ARCH) -Wl,-Map,$(notdir $*.map)
+
+# The portlibs' pkg-config files know what libav* needs underneath (dav1d,
+# zstd, ...); fall back to the plain names when pkg-config is unavailable.
+PKGCONFIG := PKG_CONFIG_PATH=$(PORTLIBS)/lib/pkgconfig:$(LIBNX)/lib/pkgconfig pkg-config
+PORTLIBS_LIBS := $(shell $(PKGCONFIG) --libs sdl2 libavformat libavcodec libswresample libswscale libavutil libcurl 2>/dev/null)
+ifeq ($(strip $(PORTLIBS_LIBS)),)
+PORTLIBS_LIBS := -lSDL2 -lcurl -lavformat -lavcodec -lswresample -lswscale -lavutil
+endif
+$(info portlibs link: $(PORTLIBS_LIBS))
+LIBS := $(PORTLIBS_LIBS) -lz -lm -lnx
+LIBDIRS := $(PORTLIBS) $(LIBNX)
+
+ifneq ($(BUILD),$(notdir $(CURDIR)))
+# ------------------------------------------------------------------ outer make
+export OUTPUT := $(CURDIR)/$(TARGET)
+export TOPDIR := $(CURDIR)
+export VPATH := $(foreach dir,$(SOURCES),$(CURDIR)/$(dir))
+export DEPSDIR := $(CURDIR)/$(BUILD)
+
+CFILES := $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
+# switch_rules' link rule lists OFILES_BIN and OFILES_SRC, not OFILES: export
+# all three names the way devkitPro's template does, or nothing is compiled.
+export OFILES_BIN :=
+export OFILES_SRC := $(CFILES:.c=.o)
+export OFILES := $(OFILES_BIN) $(OFILES_SRC)
+export HFILES_BIN :=
+export INCLUDE := $(foreach dir,$(INCLUDES),-I$(CURDIR)/$(dir)) \
+                   $(foreach dir,$(LIBDIRS),-I$(dir)/include) -I$(CURDIR)/$(BUILD)
+export LIBPATHS := $(foreach dir,$(LIBDIRS),-L$(dir)/lib)
+
+export APP_TITLE APP_AUTHOR APP_VERSION
+export NO_ICON := 1
+export NROFLAGS += --nacp=$(CURDIR)/$(TARGET).nacp
+export NROFLAGS += --romfsdir=$(CURDIR)/$(ROMFS)
+
+.PHONY: all $(BUILD) clean install
+
+all: $(BUILD)
+
+$(BUILD):
+	@[ -d $@ ] || mkdir -p $@
+	@mkdir -p $(ROMFS)
+	@cp -f assets/ui_font.ttf assets/ui_font_cjk.ttf $(ROMFS)/ 2>/dev/null || true
+	@$(MAKE) --no-print-directory -C $(BUILD) -f $(CURDIR)/Makefile.nro
+
+clean:
+	@rm -rf $(BUILD) $(TARGET).nro $(TARGET).nacp $(TARGET).elf $(TARGET).map $(ROMFS)
+
+install: all
+	@echo "复制 $(TARGET).nro 到 SD 卡 /switch/"
+
+else
+# ------------------------------------------------------------------ inner make
+.PHONY: all
+
+DEPENDS := $(OFILES:.o=.d)
+
+all: $(OUTPUT).nro
+$(OUTPUT).nro: $(OUTPUT).elf $(OUTPUT).nacp
+# switch_rules links .elf but does not list the objects as prerequisites of
+# that target here; adding them is what makes the compile step run.
+$(OUTPUT).elf: $(OFILES)
+
+%.o: %.c
+	@echo $(notdir $<)
+	@$(CC) $(CFLAGS) $(INCLUDE) -c -o $@ $<
+
+-include $(DEPENDS)
+endif
