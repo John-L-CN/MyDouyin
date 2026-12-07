@@ -50,6 +50,7 @@ import dev.margbug.mydouyin.tv.core.TvboxSources
 import dev.margbug.mydouyin.tv.core.WebLoginSite
 import dev.margbug.mydouyin.tv.core.episodeIndex
 import dev.margbug.mydouyin.tv.image.CoverImages
+import dev.margbug.mydouyin.tv.player.ExternalPlayer
 import dev.margbug.mydouyin.tv.player.PlaybackController
 import dev.margbug.mydouyin.tv.remote.Effect
 import dev.margbug.mydouyin.tv.remote.KeyInput
@@ -244,6 +245,95 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     var settings by mutableStateOf(TvSettings())
         private set
     val playback = PlaybackController(app, viewModelScope, { client }, { settings }, ::onPlaybackEnded)
+
+    /**
+     * 外部播放器（Next Player）的入口与回执：Activity 需要它来注册 activity
+     * result，所以 ViewModel 只持有回调，由 MainActivity 在 onCreate 里接上。
+     */
+    var externalPlayerLauncher: ((android.content.Intent) -> Unit)? = null
+    var lastExternalResult by mutableStateOf<ExternalPlayer.Result?>(null)
+        private set
+
+    /** 把当前流交给 Next Player（没装就交给系统选择器），本端暂停并保留进度。 */
+    fun playInExternalPlayer() {
+        val s = playback.session
+        if (s == null || s.streamUrl.isBlank()) {
+            showToast("还没有可播放的流地址", ToastLevel.WARN)
+            return
+        }
+        val launch = externalPlayerLauncher
+        if (launch == null) {
+            showToast("这个构建没有接外部播放器入口", ToastLevel.WARN)
+            return
+        }
+        val context = getApplication<android.app.Application>()
+        playback.playWhenReady(false)
+        launch(ExternalPlayer.intent(context, s, playback.positionMs(), speed = playback.speed))
+        showToast(
+            if (ExternalPlayer.installed(context)) "已交给 Next Player 播放" else "选择外部播放器打开",
+        )
+    }
+
+    /**
+     * 不进本端播放器，直接解出会话交给外部播放器：详情页、卡片都能用。
+     * 解析失败照原样报错；本端 playback 不动，所以回来仍在原来那一页。
+     */
+    fun playInExternalPlayer(request: PlayRequest, startAtSec: Int? = null) {
+        val c = client ?: return
+        val launch = externalPlayerLauncher
+        if (launch == null) {
+            showToast("这个构建没有接外部播放器入口", ToastLevel.WARN)
+            return
+        }
+        resolveJob?.cancel()
+        resolveJob = viewModelScope.launch {
+            showToast("正在解析播放地址…")
+            val ctx = getApplication<android.app.Application>()
+            runCatching { c.play(request) }
+                .onSuccess { session ->
+                    val startMs = ((startAtSec ?: session.resumePositionSec).coerceAtLeast(0)) * 1000L
+                    launch(
+                        ExternalPlayer.intent(
+                            ctx,
+                            session,
+                            startMs,
+                            speed = playback.speed,
+                        ),
+                    )
+                    showToast(
+                        if (ExternalPlayer.installed(ctx)) "已交给 Next Player 播放"
+                        else "选择外部播放器打开",
+                    )
+                }
+                .onFailure { showError(it) }
+        }
+    }
+
+    /** 详情页的「外部播放」：与播放按钮同一条请求，只是不走本端播放器。 */
+    fun playFromDetailExternally(episodeIndex: Int, resume: Boolean) {
+        val d = detail ?: return
+        val det = d.load.valueOrNull ?: return
+        val route = det.routes.firstOrNull { it.id == d.routeId } ?: det.routes.firstOrNull()
+        val ep = route?.episodes?.firstOrNull { it.index == episodeIndex }
+        val card = det.card ?: d.card
+        playOrigin = card
+        val req = PlayRequest(
+            card.source,
+            card.id,
+            routeId = route?.id.orEmpty(),
+            episodeIndex = episodeIndex,
+            episodeId = ep?.id.orEmpty(),
+            extra = card.extra,
+        )
+        playInExternalPlayer(req, if (resume) det.resumePositionSec else 0)
+    }
+
+    /** MainActivity 收到 activity result 后回传：位置记进进度，续播从这里开始。 */
+    fun onExternalPlayerReturn(result: ExternalPlayer.Result?) {
+        lastExternalResult = result
+        playback.adoptExternalPosition(result?.positionMs)
+        result?.decoder?.let { showToast("外部播放器解码：$it") }
+    }
     var playbackQueue by mutableStateOf<PlaybackQueue?>(null)
         private set
     var liveList by mutableStateOf<LiveList?>(null)

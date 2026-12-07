@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
@@ -92,6 +93,7 @@ import dev.margbug.mydouyin.tv.core.Comment
 import dev.margbug.mydouyin.tv.core.InteractAction
 import dev.margbug.mydouyin.tv.core.Mode
 import dev.margbug.mydouyin.tv.core.PlaySession
+import dev.margbug.mydouyin.tv.player.ExternalPlayer
 import dev.margbug.mydouyin.tv.core.TvSettings
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
@@ -422,7 +424,7 @@ private fun PlayerChrome(vm: AppViewModel, s: PlaySession, state: RemoteState.Lo
     }
 }
 
-private enum class DrawerTab(val label: String) { EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), SPEED("倍速"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), INTERACT("互动") }
+private enum class DrawerTab(val label: String) { EPISODES("选集"), ROUTES("线路"), QUALITY("画质"), SPEED("倍速"), SUBTITLES("字幕"), DANMAKU("弹幕"), SKIP("片头片尾"), INTERACT("互动"), EXTERNAL("外部播放") }
 
 private fun drawerTabs(s: PlaySession) = buildList {
     if (s.episodes.size > 1) add(DrawerTab.EPISODES)
@@ -433,11 +435,14 @@ private fun drawerTabs(s: PlaySession) = buildList {
     if (s.danmaku.supported) add(DrawerTab.DANMAKU)
     if (s.skipIntroSec > 0 || s.skipOutroSec > 0) add(DrawerTab.SKIP)
     if (s.actions.canLike || s.actions.canCollect || s.actions.canFollow) add(DrawerTab.INTERACT)
+    // Anything with a stream can be handed to Next Player (see docs/switch/NEXTPLAYER.md).
+    if (s.streamUrl.isNotBlank()) add(DrawerTab.EXTERNAL)
 }
 
 @Composable
 private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, initialTab: DrawerTab? = null) {
     val isTv = LocalIsTv.current
+    val context = LocalContext.current
     val pb = vm.playback
     val tabs = drawerTabs(s)
     var tab by rememberSaveable { mutableStateOf(initialTab ?: tabs.firstOrNull() ?: DrawerTab.SPEED) }
@@ -467,6 +472,24 @@ private fun BottomDrawer(vm: AppViewModel, s: PlaySession, modifier: Modifier, i
                 DrawerTab.QUALITY -> items(s.qualities, key = { it.id }) { q -> PillButton(q.label, { vm.switchQuality(q.id); picked() }, selected = q.active) }
                 DrawerTab.SPEED -> items(PlaybackController.SPEEDS) { sp ->
                     PillButton(speedText(sp), { pb.setPlaybackSpeed(sp); picked() }, selected = pb.speed == sp)
+                }
+                DrawerTab.EXTERNAL -> item {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        PillButton(
+                            if (ExternalPlayer.installed(context)) "用 Next Player 播放" else "选择外部播放器",
+                            { vm.playInExternalPlayer(); picked() },
+                            Modifier.heightIn(min = 48.dp),
+                        )
+                        Text(
+                            if (ExternalPlayer.installed(context)) {
+                                "会把地址、请求头、字幕和当前进度交给 Next Player；回来时按它回报的位置记进度。"
+                            } else {
+                                "没有检测到 Next Player：交给系统选择已安装的播放器。"
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = Color(0xFFB0B6C0),
+                        )
+                    }
                 }
                 DrawerTab.SUBTITLES -> {
                     item { PillButton("关闭", { vm.updateSettings { it.copy(subtitlesEnabled = false) }; pb.selectSubtitle(null) }, selected = pb.subtitleId == null) }

@@ -12,9 +12,11 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.lifecycle.lifecycleScope
+import dev.margbug.mydouyin.tv.player.ExternalPlayer
 import dev.margbug.mydouyin.tv.remote.KeyInput
 import dev.margbug.mydouyin.tv.remote.KeyPhase
 import dev.margbug.mydouyin.tv.remote.KeyRepeatFilter
@@ -30,6 +32,11 @@ class MainActivity : ComponentActivity() {
     private val isTv by lazy {
         val mode = (getSystemService(Context.UI_MODE_SERVICE) as? UiModeManager)?.currentModeType
         mode == Configuration.UI_MODE_TYPE_TELEVISION || !packageManager.hasSystemFeature(PackageManager.FEATURE_TOUCHSCREEN)
+    }
+
+    /** 外部播放器（Next Player）的 activity result：回来按它回报的位置记进度。 */
+    private val externalPlayer = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        vm.onExternalPlayerReturn(ExternalPlayer.result(result.data))
     }
 
     /** Key codes whose DOWN the state machine took; their UP must not reach Compose or onBackPressed. */
@@ -56,6 +63,10 @@ class MainActivity : ComponentActivity() {
                 }
                 AppRoot(vm)
             }
+        }
+        vm.externalPlayerLauncher = { intent ->
+            runCatching { externalPlayer.launch(intent) }
+                .onFailure { vm.showToast("没有可用的外部播放器") }
         }
         lifecycleScope.launch { vm.exitRequests.collect { finish() } }
         lifecycleScope.launch {

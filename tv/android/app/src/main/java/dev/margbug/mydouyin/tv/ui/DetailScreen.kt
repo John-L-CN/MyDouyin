@@ -121,6 +121,12 @@ private fun androidx.compose.foundation.lazy.LazyListScope.detailBody(vm: AppVie
                 leading = "▶",
             )
             if (canResume) PillButton("从头播放", { vm.playFromDetail(episodes.firstOrNull()?.index ?: 0, resume = false) })
+            // 交给外部播放器（Next Player），不进本端播放器：见 docs/switch/NEXTPLAYER.md。
+            PillButton(
+                "外部播放",
+                { vm.playFromDetailExternally(resumeEp?.index ?: episodes.firstOrNull()?.index ?: 0, resume = canResume) },
+                leading = "↗",
+            )
             if (det.canCollect) PillButton(if (det.collected) "已收藏" else "收藏", { vm.toggleDetailAction(InteractAction.COLLECT) }, selected = det.collected, leading = if (det.collected) "★" else "☆")
             if (det.canFollow) PillButton(if (det.followed) "已追" else "追剧", { vm.toggleDetailAction(InteractAction.FOLLOW) }, selected = det.followed)
         }

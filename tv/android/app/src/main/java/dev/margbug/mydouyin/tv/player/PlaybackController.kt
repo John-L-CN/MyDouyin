@@ -342,12 +342,22 @@ class PlaybackController(
         onEnded()
     }
 
-    private fun reportProgress(finished: Boolean = false) {
+    /**
+     * 外部播放器（Next Player）关掉后回报的位置：这次进度以它为准，下次续播也
+     * 从它开始，因为本端播放器在这期间并没有前进。
+     */
+    fun adoptExternalPosition(positionMs: Int?) {
+        if (positionMs == null || positionMs <= 0) return
+        resumeAtMs = positionMs.toLong()
+        reportProgress(positionOverrideSec = positionMs / 1000)
+    }
+
+    private fun reportProgress(finished: Boolean = false, positionOverrideSec: Int? = null) {
         val s = session ?: return
         val r = request ?: return
         if (s.isLive) return
         val c = client() ?: return
-        val pos = (positionMs() / 1000).toInt()
+        val pos = positionOverrideSec ?: (positionMs() / 1000).toInt()
         val dur = (durationMs() / 1000).toInt()
         val base = origin ?: MediaCard(source = s.source, id = s.id)
         val card = base.copy(
