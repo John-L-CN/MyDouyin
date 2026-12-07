@@ -35,6 +35,13 @@ type Config struct {
 	EnableRemoteWeb bool   `json:"enableRemoteWeb"`
 	APIPort         int    `json:"apiPort"`
 	RemotePort      int    `json:"remotePort"`
+	// BindAddr is the address the API listens on; "" is loopback only, as the
+	// Android TV app runs the core in its own process. A console or another
+	// machine on the LAN sets it (and Token) to use this core over the network.
+	BindAddr string `json:"bindAddr"`
+	// Token is the shared secret of the API; "" makes one per run, which only
+	// a caller in the same process can read back from Info.
+	Token string `json:"token"`
 }
 
 // Info is what startCore returns.
@@ -116,7 +123,7 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 		dataDir:    dataDir,
 		cacheDir:   cacheDir,
 		profileDir: filepath.Join(profile, "Douyin"),
-		token:      randHex(32),
+		token:      firstNonEmpty(cfg.Token, randHex(32)),
 		settings:   openSettings(filepath.Join(dataDir, "tv-settings.json")),
 		hub:        log,
 		events:     &events{},
@@ -124,6 +131,11 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 	}
 	for _, m := range modes {
 		c.modes[m] = &lazyMode{mode: m}
+	}
+	// A core serving another machine has to stream to it too: the stream proxy
+	// that rewrites playlists normally listens on loopback only.
+	if cfg.BindAddr != "" {
+		media.SetLocalProxyListen(net.JoinHostPort(cfg.BindAddr, "0"))
 	}
 	if err := c.listen(); err != nil {
 		c.Stop()
@@ -134,11 +146,15 @@ func Start(dataDir, cacheDir string, cfg Config) (*Core, error) {
 }
 
 func (c *Core) listen() error {
-	ln, err := net.Listen("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(c.cfg.APIPort)))
+	bind := c.cfg.BindAddr
+	if bind == "" {
+		bind = "127.0.0.1"
+	}
+	ln, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(c.cfg.APIPort)))
 	if err != nil {
 		return err
 	}
-	c.env.apiBase = "http://" + ln.Addr().String()
+	c.env.apiBase = advertiseURL(ln.Addr().String())
 	c.api = &http.Server{Handler: c.routes(), ReadHeaderTimeout: 10 * time.Second}
 	go c.api.Serve(ln)
 
@@ -146,7 +162,7 @@ func (c *Core) listen() error {
 	if err != nil {
 		return err
 	}
-	c.info = Info{APIBaseURL: c.env.apiBase, MediaBaseURL: "http://" + mediaAddr, Token: c.env.token}
+	c.info = Info{APIBaseURL: c.env.apiBase, MediaBaseURL: advertiseURL(mediaAddr), Token: c.env.token}
 
 	if c.cfg.EnableRemoteWeb {
 		rl, err := net.Listen("tcp", net.JoinHostPort("", strconv.Itoa(c.cfg.RemotePort)))

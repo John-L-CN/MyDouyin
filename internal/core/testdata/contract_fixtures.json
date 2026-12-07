@@ -505,7 +505,9 @@
     "systemProxy": "",
     "enableRemoteWeb": true,
     "apiPort": 0,
-    "remotePort": 0
+    "remotePort": 0,
+    "bindAddr": "",
+    "token": ""
   },
   "startCoreResult": {
     "apiBaseUrl": "http://127.0.0.1:43210",

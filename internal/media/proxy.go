@@ -340,7 +340,7 @@ func (p *streamProxy) ensureStarted() error {
 			p.err = err
 			return
 		}
-		p.addr = ln.Addr().String()
+		p.addr = advertisedAddr(ln.Addr().String())
 		go p.serve(ln)
 	})
 	return p.err
@@ -1666,6 +1666,50 @@ func (r *proxyRoute) rewriteM3U8(body string, base *url.URL, proxyAddr, token st
 	}
 	return out.String()
 }
+
+// advertisedAddr is the host:port a player should dial for a listener: an
+// unspecified address ("0.0.0.0" or "[::]") is not dialable, so it picks the
+// default-route IPv4, falling back to a non-loopback interface IPv4 or
+// 127.0.0.1.
+func advertisedAddr(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return addr
+	}
+	if ip := net.ParseIP(host); ip != nil && !ip.IsUnspecified() {
+		return addr
+	}
+	if conn, err := net.Dial("udp4", "223.5.5.5:53"); err == nil {
+		ip := conn.LocalAddr().(*net.UDPAddr).IP.To4()
+		conn.Close()
+		if ip != nil && !ip.IsUnspecified() {
+			return net.JoinHostPort(ip.String(), port)
+		}
+	}
+	if ifaces, err := net.Interfaces(); err == nil {
+		for _, iface := range ifaces {
+			if iface.Flags&net.FlagUp == 0 || iface.Flags&(net.FlagLoopback|net.FlagPointToPoint) != 0 {
+				continue
+			}
+			addrs, _ := iface.Addrs()
+			for _, a := range addrs {
+				var ip net.IP
+				if ipn, ok := a.(*net.IPNet); ok {
+					ip = ipn.IP.To4()
+				}
+				if ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+					return net.JoinHostPort(ip.String(), port)
+				}
+			}
+		}
+	}
+	return addr
+}
+
+// SetLocalProxyListen sets the address the local stream proxy binds: ":0"
+// reaches every interface, for a core that serves a player on the LAN.
+// Call it before the proxy starts, which the first play does.
+func SetLocalProxyListen(addr string) { localProxy.listen = addr }
 
 // LoopbackAddr starts the loopback proxy if it is not running and returns
 // the host:port it listens on, which the TV core reports as mediaBaseUrl.
