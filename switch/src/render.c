@@ -16,11 +16,11 @@
 #include "stb_truetype.h"
 #include "util.h"
 
-#define FONT_BAKE_PX 44.0f
-#define ATLAS_W 2048
-#define ATLAS_H 2048
+#define FONT_BAKE_PX 36.0f
+#define ATLAS_W 1024
+#define ATLAS_H 1024
 #define GLYPH_BUCKETS 8192
-#define SHAPE_CACHE_MAX 24
+#define SHAPE_CACHE_MAX 128
 
 typedef struct {
     unsigned cp;
@@ -550,16 +550,15 @@ void render_circle_border(float cx, float cy, float radius, float thick, uint32_
 
 void render_shadow(float x, float y, float w, float h, float r, float spread, uint32_t rgba) {
     if (w <= 0 || h <= 0 || spread <= 0 || (rgba & 0xFFu) == 0) return;
-    // Layered soft rounded rectangles give a smooth Apple elevation shadow.
-    const int steps = 4;
+    // Two soft rounded passes keep shape cache tiny (no per-frame texture churn).
     uint8_t base_a = (uint8_t)(rgba & 0xFFu);
-    for (int i = steps; i >= 1; i--) {
-        float t = (float)i / (float)steps;
-        float pad = spread * t;
-        float alpha_f = (1.0f - t * 0.72f) * (1.0f / (float)steps) * 1.45f;
-        uint8_t a = (uint8_t)clampf((float)base_a * alpha_f, 0.0f, 255.0f);
-        render_rrect(x - pad, y - pad * 0.45f + spread * 0.28f, w + pad * 2.0f, h + pad * 1.65f,
-                     r + pad * 0.65f, ms_rgba_alpha(rgba, a));
+    float pad1 = roundf(spread);
+    float pad2 = roundf(spread * 0.5f);
+    render_rrect(x - pad1, y - pad1 * 0.35f + spread * 0.30f, w + pad1 * 2.0f, h + pad1 * 1.5f,
+                 r + pad1 * 0.5f, ms_rgba_alpha(rgba, (uint8_t)clampf((float)base_a * 0.35f, 0.0f, 255.0f)));
+    if (pad2 >= 1.0f) {
+        render_rrect(x - pad2, y - pad2 * 0.25f + spread * 0.20f, w + pad2 * 2.0f, h + pad2 * 1.4f,
+                     r + pad2 * 0.5f, ms_rgba_alpha(rgba, (uint8_t)clampf((float)base_a * 0.45f, 0.0f, 255.0f)));
     }
 }
 
@@ -631,6 +630,32 @@ ms_tex *tex_from_memory(const unsigned char *data, size_t len) {
     int w = 0, h = 0, n = 0;
     stbi_uc *px = stbi_load_from_memory(data, (int)len, &w, &h, &n, 4);
     if (!px) return NULL;
+    // Cap decoded cover size to preserve Applet Mode RAM/VRAM on Switch.
+    const int max_dim = 480;
+    if (w > max_dim || h > max_dim) {
+        float scale = (float)max_dim / (float)(w > h ? w : h);
+        int dw = (int)roundf((float)w * scale);
+        int dh = (int)roundf((float)h * scale);
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+        unsigned char *small = malloc((size_t)dw * (size_t)dh * 4);
+        if (small) {
+            for (int y = 0; y < dh; y++) {
+                int sy = (int)((long long)y * h / dh);
+                if (sy >= h) sy = h - 1;
+                for (int x = 0; x < dw; x++) {
+                    int sx = (int)((long long)x * w / dw);
+                    if (sx >= w) sx = w - 1;
+                    memcpy(small + ((size_t)y * dw + x) * 4,
+                           px + ((size_t)sy * w + sx) * 4, 4);
+                }
+            }
+            ms_tex *t = tex_from_rgba(small, dw, dh);
+            free(small);
+            stbi_image_free(px);
+            return t;
+        }
+    }
     ms_tex *t = tex_from_rgba(px, w, h);
     stbi_image_free(px);
     return t;

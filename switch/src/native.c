@@ -183,16 +183,19 @@ static void parse_cards(const jval *root, const char *origin, ms_card **out, int
 static void routes_from(const jval *vod, ms_route **out, int *nroutes) {
     *out = NULL;
     *nroutes = 0;
-    char play[8192];
-    str_field(vod, "vod_play_url", play, sizeof play);
-    if (!play[0]) return;
-    char from[1024];
-    str_field(vod, "vod_play_from", from, sizeof from);
+    char *play = malloc(16384);
+    char *from = malloc(2048);
+    if (!play || !from) { free(play); free(from); return; }
+    str_field(vod, "vod_play_url", play, 16384);
+    if (!play[0]) { free(play); free(from); return; }
+    str_field(vod, "vod_play_from", from, 2048);
 
     ms_route routes[8];
     int nr = 0;
     const char *rp = play;
     const char *fp = from[0] ? from : NULL;
+    ms_episode *eps = calloc(256, sizeof *eps);
+    if (!eps) { free(play); free(from); return; }
     while (rp && *rp && nr < 8) {
         const char *next_route = strstr(rp, "$$$");
         size_t rlen = next_route ? (size_t)(next_route - rp) : strlen(rp);
@@ -211,7 +214,7 @@ static void routes_from(const jval *vod, ms_route **out, int *nroutes) {
             snprintf(rt->name, sizeof rt->name, "线路 %d", nr + 1);
         }
 
-        ms_episode eps[256];
+        memset(eps, 0, 256 * sizeof *eps);
         int ne = 0;
         const char *ep = rp;
         const char *route_end = rp + rlen;
@@ -258,6 +261,9 @@ static void routes_from(const jval *vod, ms_route **out, int *nroutes) {
         rp = next_route ? next_route + 3 : NULL;
         fp = next_from ? next_from + 3 : NULL;
     }
+    free(eps);
+    free(play);
+    free(from);
     if (!nr) return;
     *out = calloc((size_t)nr, sizeof **out);
     if (!*out) {

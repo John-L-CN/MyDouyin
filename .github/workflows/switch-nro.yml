@@ -20,18 +20,18 @@ jobs:
         run: |
           ok=0
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            if dkp-pacman -Syy --noconfirm; then ok=1; break; fi
-            echo "sync attempt $i failed, retrying"; sleep 20
+            if dkp-pacman -Syuu --noconfirm; then ok=1; break; fi
+            echo "sync/upgrade attempt $i failed, retrying"; sleep 20
           done
           [ "$ok" = 1 ] || { echo "package database unreachable"; exit 1; }
           ok=0
           for i in 1 2 3 4 5 6 7 8 9 10; do
-            if dkp-pacman -S --noconfirm --needed switch-sdl2 switch-curl switch-ffmpeg switch-sdl2_image; then ok=1; break; fi
+            if dkp-pacman -S --noconfirm --needed switch-dev libnx switch-sdl2 switch-curl switch-ffmpeg switch-sdl2_image; then ok=1; break; fi
             echo "install attempt $i failed, retrying"; sleep 20
           done
           [ "$ok" = 1 ] || { echo "switch portlibs unavailable"; exit 1; }
-          dkp-pacman -Q switch-sdl2 switch-curl switch-ffmpeg
-          dkp-pacman -Qi switch-ffmpeg | sed -n '1,20p'
+          dkp-pacman -Q libnx switch-mesa switch-libdrm_nouveau switch-sdl2 switch-curl switch-ffmpeg
+          dkp-pacman -Qi libnx | sed -n '1,12p'
           PKG_CONFIG_PATH=/opt/devkitpro/portlibs/switch/lib/pkgconfig:/opt/devkitpro/libnx/lib/pkgconfig pkg-config --libs sdl2 libavformat libavcodec libswresample libswscale libavutil libcurl || true
       - name: build
         working-directory: switch

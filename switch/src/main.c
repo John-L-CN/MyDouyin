@@ -30,7 +30,7 @@
 #define SCR_W 1280
 #define SCR_H 720
 #define RAIL_W 164
-#define COVER_CACHE 64
+#define COVER_CACHE 32
 #define MAX_MODES 8
 #define MAX_CHANNELS 24
 
@@ -1712,7 +1712,6 @@ int main(int argc, char **argv) {
 #if defined(__SWITCH__)
     socketInitializeDefault();
     nifmInitialize(NifmServiceType_User);
-    appletInitializeGamePlayRecording();
     romfsInit();
 #endif
     const char *home = getenv("MYSWITCH_HOME");
