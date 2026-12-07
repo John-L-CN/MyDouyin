@@ -65,6 +65,11 @@ void swkbdClose(SwkbdConfig *kbd);
 #define R_SUCCEEDED(res) ((res) == 0)
 
 bool appletMainLoop(void);
+typedef int AppletType;
+AppletType appletGetAppletType(void);
+typedef u32 Mutex;
+void mutexLock(Mutex *m);
+void mutexUnlock(Mutex *m);
 Result romfsInit(void);
 void romfsExit(void);
 

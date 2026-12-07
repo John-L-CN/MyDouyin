@@ -9,6 +9,7 @@
 #if defined(__SWITCH__)
 #include <switch.h>
 #else
+#include <pthread.h>
 #include <sys/stat.h>
 #include <sys/time.h>
 #include <unistd.h>
@@ -16,6 +17,27 @@
 
 static char g_data_dir[512] = "";
 static char g_log_path[600] = "";
+#if defined(__SWITCH__)
+static Mutex g_log_mu = 0;
+#else
+static pthread_mutex_t g_log_mu = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+static void log_lock(void) {
+#if defined(__SWITCH__)
+    mutexLock(&g_log_mu);
+#else
+    pthread_mutex_lock(&g_log_mu);
+#endif
+}
+
+static void log_unlock(void) {
+#if defined(__SWITCH__)
+    mutexUnlock(&g_log_mu);
+#else
+    pthread_mutex_unlock(&g_log_mu);
+#endif
+}
 
 void sb_init(sbuf *b) { b->p = NULL; b->len = b->cap = 0; }
 
@@ -77,9 +99,11 @@ const char *sb_cstr(sbuf *b) { return b->p ? b->p : ""; }
 
 void ms_log_init(const char *path) {
     if (!path) return;
+    log_lock();
     snprintf(g_log_path, sizeof g_log_path, "%s", path);
     FILE *f = fopen(g_log_path, "w");
     if (f) fclose(f);
+    log_unlock();
 }
 
 void ms_log(const char *fmt, ...) {
@@ -89,15 +113,25 @@ void ms_log(const char *fmt, ...) {
     vsnprintf(line, sizeof line, fmt, ap);
     va_end(ap);
 
+    log_lock();
     char stamp[32];
     time_t now = time(NULL);
     struct tm tmv;
 #if defined(__SWITCH__)
-    tmv = *localtime(&now);
+    struct tm *lt = localtime(&now);
+    if (lt) {
+        tmv = *lt;
+        strftime(stamp, sizeof stamp, "%H:%M:%S", &tmv);
+    } else {
+        snprintf(stamp, sizeof stamp, "00:00:00");
+    }
 #else
-    localtime_r(&now, &tmv);
+    if (localtime_r(&now, &tmv)) {
+        strftime(stamp, sizeof stamp, "%H:%M:%S", &tmv);
+    } else {
+        snprintf(stamp, sizeof stamp, "00:00:00");
+    }
 #endif
-    strftime(stamp, sizeof stamp, "%H:%M:%S", &tmv);
     printf("[%s] %s\n", stamp, line);
     fflush(stdout);
     if (g_log_path[0]) {
@@ -107,6 +141,7 @@ void ms_log(const char *fmt, ...) {
             fclose(f);
         }
     }
+    log_unlock();
 }
 
 uint64_t ms_ticks_ms(void) {

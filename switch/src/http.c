@@ -30,6 +30,7 @@ static SDL_Thread *g_thread;
 static struct http_inner *g_queue;   // pending, FIFO
 static struct http_inner *g_done;    // finished, waiting for the main thread
 static bool g_quit;
+static bool g_curl_inited = false;
 static int g_next_id = 1;
 static int g_pending;
 
@@ -147,10 +148,16 @@ static int worker(void *unused) {
 }
 
 void http_init(void) {
+    if (!g_curl_inited) {
+        CURLcode crc = curl_global_init(CURL_GLOBAL_DEFAULT);
+        if (crc != CURLE_OK) ms_log("http: curl_global_init failed: %d", (int)crc);
+        else g_curl_inited = true;
+    }
     if (!g_mu) {
         g_mu = SDL_CreateMutex();
         g_cv = SDL_CreateCond();
     }
+    g_quit = false;
     if (!g_thread) g_thread = SDL_CreateThread(worker, "myswitch-http", NULL);
 }
 
@@ -171,6 +178,10 @@ void http_shutdown(void) {
     g_done = NULL;
     g_pending = 0;
     SDL_UnlockMutex(g_mu);
+    if (g_curl_inited) {
+        curl_global_cleanup();
+        g_curl_inited = false;
+    }
 }
 
 void http_set_endpoint(const char *base, const char *token) {

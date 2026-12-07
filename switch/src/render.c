@@ -351,7 +351,12 @@ bool render_init(const char *title) {
     }
     SDL_RenderSetLogicalSize(g_ren, g_w, g_h);
     SDL_SetRenderDrawBlendMode(g_ren, SDL_BLENDMODE_BLEND);
-    ms_log("render: %s, %dx%d", SDL_GetCurrentVideoDriver(), g_w, g_h);
+    SDL_RendererInfo ri;
+    memset(&ri, 0, sizeof ri);
+    SDL_GetRendererInfo(g_ren, &ri);
+    ms_log("render: video=%s renderer=%s %dx%d",
+           SDL_GetCurrentVideoDriver() ? SDL_GetCurrentVideoDriver() : "?",
+           ri.name ? ri.name : "?", g_w, g_h);
 
     g_white = SDL_CreateTexture(g_ren, SDL_PIXELFORMAT_RGBA32, SDL_TEXTUREACCESS_STATIC, 1, 1);
     if (g_white) {
@@ -361,6 +366,7 @@ bool render_init(const char *title) {
     }
     init_gradients();
     if (!font_load()) ms_log("render: running without text");
+    ms_log("render: init done (cjk=%d)", g_have_cjk ? 1 : 0);
     return true;
 }
 

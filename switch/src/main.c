@@ -1710,9 +1710,9 @@ int main(int argc, char **argv) {
     (void)argc;
     (void)argv;
 #if defined(__SWITCH__)
-    socketInitializeDefault();
-    nifmInitialize(NifmServiceType_User);
-    romfsInit();
+    Result rc_sock = socketInitializeDefault();
+    Result rc_nifm = nifmInitialize(NifmServiceType_User);
+    Result rc_romfs = romfsInit();
 #endif
     const char *home = getenv("MYSWITCH_HOME");
     if (home && home[0]) data_dir_set(home);
@@ -1720,9 +1720,14 @@ int main(int argc, char **argv) {
     mkdir(data_path("screens"), 0777);
     ms_log_init(data_path("myswitch.log"));
     ms_log("%s %s starting", MS_APP_NAME, MS_VERSION);
+#if defined(__SWITCH__)
+    ms_log("switch: appletType=%d sock=0x%x nifm=0x%x romfs=0x%x",
+           (int)appletGetAppletType(), (unsigned)rc_sock, (unsigned)rc_nifm, (unsigned)rc_romfs);
+#endif
 
     store_defaults(&A.cfg);
     store_load(&A.cfg);
+    ms_log("main: config native=%d light=%d", A.cfg.native ? 1 : 0, A.cfg.light_theme ? 1 : 0);
     A.scr = SCR_CONNECT;
     A.set_row = 2;
     A.mode = 0;
@@ -1733,11 +1738,14 @@ int main(int argc, char **argv) {
         ms_log("no renderer");
         return 1;
     }
+    ms_log("main: render ok");
     input_init();
     http_init();
+    ms_log("main: input+http ok");
     http_set_endpoint(A.cfg.core, A.cfg.token);
     native_set_subscription(A.cfg.tvbox);
-    if (A.cfg.native ? A.cfg.tvbox[0] != 0 : A.cfg.core[0] != 0) probe_core();
+    bool initial_probe_pending = (A.cfg.native ? A.cfg.tvbox[0] != 0 : A.cfg.core[0] != 0);
+    bool first_frame_logged = false;
 
     bool running = true;
     while (running) {
@@ -1781,6 +1789,15 @@ int main(int argc, char **argv) {
         if (A.scr != SCR_PLAY) draw_footer();
         draw_toast();
         render_end();
+        if (!first_frame_logged) {
+            first_frame_logged = true;
+            ms_log("main: first frame presented");
+            if (initial_probe_pending) {
+                initial_probe_pending = false;
+                ms_log("main: starting initial probe");
+                probe_core();
+            }
+        }
 
         if (A.scr != SCR_PLAY) SDL_Delay(16);
     }

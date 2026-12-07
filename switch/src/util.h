@@ -14,7 +14,7 @@
 #endif
 
 #define MS_APP_NAME "myswitch"
-#define MS_VERSION "0.3.0"
+#define MS_VERSION "0.3.1"
 
 // A growable byte string, always NUL terminated once anything is written.
 typedef struct {
